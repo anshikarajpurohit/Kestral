@@ -98,11 +98,13 @@ export function EvidenceLibraryView({
 
   const handleDownloadCrop = (item: EvidenceItem, e: React.MouseEvent) => {
     e.stopPropagation()
-    const src = item.crop_url.startsWith('http') || item.crop_url.startsWith('/')
-      ? item.crop_url.startsWith('http') || item.crop_url.startsWith('/images')
-        ? item.crop_url
-        : `${API_BASE_URL}${item.crop_url}`
-      : `${API_BASE_URL}/${item.crop_url}`
+    const targetUrl = item.crop_url || item.full_frame_url
+    if (!targetUrl) return
+    const src = targetUrl.startsWith('http') || targetUrl.startsWith('/')
+      ? targetUrl.startsWith('http') || targetUrl.startsWith('/images')
+        ? targetUrl
+        : `${API_BASE_URL}${targetUrl}`
+      : `${API_BASE_URL}/${targetUrl}`
 
     const link = document.createElement('a')
     link.href = src
@@ -192,9 +194,12 @@ export function EvidenceLibraryView({
       ) : (
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {filtered.map((item, idx) => {
-          const imgSrc = item.crop_url.startsWith('http') || item.crop_url.startsWith('/images')
-            ? item.crop_url
-            : `${API_BASE_URL}${item.crop_url}`
+          const rawUrl = item.crop_url || item.full_frame_url || ''
+          const imgSrc = rawUrl
+            ? rawUrl.startsWith('http') || rawUrl.startsWith('/images')
+              ? rawUrl
+              : `${API_BASE_URL}${rawUrl}`
+            : ''
           const fidelityPct = Math.round((item.quality_score || 0) * 100)
 
           return (
@@ -204,15 +209,19 @@ export function EvidenceLibraryView({
               onClick={() => setSelectedInspect(item)}
             >
               {/* Crop Visual */}
-              <div className="relative aspect-square w-full bg-muted">
-                <Image
-                  src={imgSrc}
-                  alt={`Evidence crop track ${item.track_id}`}
-                  fill
-                  sizes="(min-width: 1280px) 25vw, (min-width: 768px) 50vw, 100vw"
-                  className="object-cover transition-transform duration-300 group-hover:scale-105"
-                  unoptimized
-                />
+              <div className="relative aspect-square w-full bg-muted flex items-center justify-center">
+                {imgSrc ? (
+                  <Image
+                    src={imgSrc}
+                    alt={`Evidence crop track ${item.track_id}`}
+                    fill
+                    sizes="(min-width: 1280px) 25vw, (min-width: 768px) 50vw, 100vw"
+                    className="object-cover transition-transform duration-300 group-hover:scale-105"
+                    unoptimized
+                  />
+                ) : (
+                  <span className="text-xs text-muted-foreground">Person only, no face detected</span>
+                )}
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-80" />
 
                 {/* Badges */}
@@ -255,21 +264,21 @@ export function EvidenceLibraryView({
                 {/* Score bars */}
                 <div className="mt-3 flex flex-col gap-1.5 border-t pt-3 text-xs text-muted-foreground">
                   <div className="flex items-center justify-between">
-                    <span>Laplacian Sharpness</span>
+                    <span>Sharpness (Denoised)</span>
                     <span className="font-mono font-medium text-foreground">
-                      {item.sharpness_score?.toFixed(2) || '0.85'}
+                      {typeof item.sharpness_score === 'number' ? item.sharpness_score.toFixed(2) : '—'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span>Exposure Balance</span>
                     <span className="font-mono font-medium text-foreground">
-                      {item.exposure_score?.toFixed(2) || '0.80'}
+                      {typeof item.exposure_score === 'number' ? item.exposure_score.toFixed(2) : '—'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span>Pixel Density</span>
+                    <span>Face Size Score</span>
                     <span className="font-mono font-medium text-foreground">
-                      {item.resolution_score?.toFixed(2) || '0.90'}
+                      {typeof item.resolution_score === 'number' ? item.resolution_score.toFixed(2) : '—'}
                     </span>
                   </div>
                 </div>
@@ -366,20 +375,28 @@ export function EvidenceLibraryView({
                 <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Localized Facial Evidence Crop
                 </span>
-                <div className="relative aspect-square max-w-[280px] overflow-hidden rounded-xl border bg-black">
-                  <Image
-                    src={
-                      selectedInspect.crop_url.startsWith('http') || selectedInspect.crop_url.startsWith('/images')
-                        ? selectedInspect.crop_url
-                        : `${API_BASE_URL}${selectedInspect.crop_url}`
-                    }
-                    alt="Localized evidence crop"
-                    fill
-                    sizes="300px"
-                    className="object-cover"
-                    unoptimized
-                  />
-                  <div className="pointer-events-none absolute inset-[12%] rounded-md border-2 border-primary/80" />
+                <div className="relative aspect-square max-w-[280px] overflow-hidden rounded-xl border bg-black flex items-center justify-center">
+                  {selectedInspect.crop_url ? (
+                    <>
+                      <Image
+                        src={
+                          selectedInspect.crop_url.startsWith('http') || selectedInspect.crop_url.startsWith('/images')
+                            ? selectedInspect.crop_url
+                            : `${API_BASE_URL}${selectedInspect.crop_url}`
+                        }
+                        alt="Localized evidence crop"
+                        fill
+                        sizes="300px"
+                        className="object-cover"
+                        unoptimized
+                      />
+                      <div className="pointer-events-none absolute inset-[12%] rounded-md border-2 border-primary/80" />
+                    </>
+                  ) : (
+                    <span className="px-4 text-center text-xs text-muted-foreground">
+                      Person only, no face detected
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex flex-col divide-y rounded-xl border bg-muted/30 p-4 text-xs">
@@ -404,7 +421,7 @@ export function EvidenceLibraryView({
                   <div className="flex justify-between py-1.5">
                     <span className="text-muted-foreground">Facial Landmark Match</span>
                     <span className="font-medium text-emerald-500">
-                      {selectedInspect.has_confirmed_face ? '5-Point Verified (YuNet)' : 'Estimated Profile'}
+                      {selectedInspect.has_confirmed_face ? '5-Point Verified (YuNet)' : 'Person only, no face detected'}
                     </span>
                   </div>
                 </div>

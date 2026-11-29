@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
+    # Vision & Matching Thresholds
+    SFACE_COSINE_THRESHOLD: float = 0.363
+    SAMPLE_FPS: float = 8.0
+
     # Storage Paths
     BASE_DIR: str = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     STORAGE_ROOT: str = "."

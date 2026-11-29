@@ -387,15 +387,15 @@ export function VideoAnalysisView({
 
   // Helper for fidelity grade badge
   const renderGradeBadge = (track: EvidenceTrack) => {
-    const hasRealFace = track.has_real_face ?? track.has_confirmed_face ?? true
+    const hasRealFace = Boolean(track.has_real_face ?? track.has_confirmed_face)
     const score = Math.round(
-      track.best_score ?? (track.quality_score ? track.quality_score * 100 : 80)
+      track.best_score ?? (track.quality_score ? track.quality_score * 100 : 0)
     )
 
     if (!hasRealFace) {
       return (
         <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300 backdrop-blur-md">
-          ⚠️ Face Not Visible
+          Person only, no face detected
         </span>
       )
     }
@@ -1290,12 +1290,12 @@ export function VideoAnalysisView({
           /* Populated Grid of Tracked Subject Cards */
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {tracks.map((t) => {
-              const rawFaceUrl = t.face_image_url || t.crop_url
+              const rawFaceUrl = t.has_real_face ? (t.face_image_url || t.crop_url) : null
               const faceUrl = rawFaceUrl
                 ? rawFaceUrl.startsWith('http') || rawFaceUrl.startsWith('/images')
                   ? rawFaceUrl
                   : `${API_BASE_URL}${rawFaceUrl}`
-                : '/images/best-face.png'
+                : null
 
               const quality = t.quality || {}
               const isSelected = selectedTrack?.track_id === t.track_id
@@ -1311,14 +1311,20 @@ export function VideoAnalysisView({
                 >
                   {/* Evidence Crop Thumbnail Container */}
                   <div className="relative aspect-[4/3] w-full overflow-hidden bg-black/90 flex items-center justify-center">
-                    <img
-                      src={faceUrl}
-                      alt={`Subject #${t.track_id}`}
-                      className="size-full object-contain transition-transform duration-300 group-hover:scale-105"
-                      onError={(e) => {
-                        ;(e.target as HTMLElement).style.display = 'none'
-                      }}
-                    />
+                    {faceUrl ? (
+                      <img
+                        src={faceUrl}
+                        alt={`Subject #${t.track_id}`}
+                        className="size-full object-contain transition-transform duration-300 group-hover:scale-105"
+                        onError={(e) => {
+                          ;(e.target as HTMLElement).style.display = 'none'
+                        }}
+                      />
+                    ) : (
+                      <span className="px-4 text-center font-mono text-xs text-amber-300">
+                        Person only, no face detected
+                      </span>
+                    )}
 
                     {/* Grade Badge Overlay Top-Right */}
                     <div className="absolute top-2.5 right-2.5 z-10">{renderGradeBadge(t)}</div>
@@ -1455,42 +1461,83 @@ export function VideoAnalysisView({
 
                 {/* Sub-Crop Row */}
                 <div className="flex items-center gap-4 rounded-xl border bg-muted/20 p-3.5">
-                  <div className="relative size-24 shrink-0 overflow-hidden rounded-xl border-2 border-cyan-500 bg-black shadow-md">
-                    <img
-                      src={
-                        (inspectingTrack.face_image_url || inspectingTrack.crop_url)?.startsWith('http')
-                          ? inspectingTrack.face_image_url || inspectingTrack.crop_url
-                          : `${API_BASE_URL}${inspectingTrack.face_image_url || inspectingTrack.crop_url}`
-                      }
-                      alt="Biometric Crop"
-                      className="size-full object-contain"
-                    />
+                  <div className="relative size-24 shrink-0 overflow-hidden rounded-xl border-2 border-cyan-500 bg-black shadow-md flex items-center justify-center">
+                    {(inspectingTrack.has_real_face && (inspectingTrack.face_image_url || inspectingTrack.crop_url)) ? (
+                      <img
+                        src={
+                          (inspectingTrack.face_image_url || inspectingTrack.crop_url)!.startsWith('http')
+                            ? (inspectingTrack.face_image_url || inspectingTrack.crop_url)!
+                            : `${API_BASE_URL}${inspectingTrack.face_image_url || inspectingTrack.crop_url}`
+                        }
+                        alt="Biometric Crop"
+                        className="size-full object-contain"
+                      />
+                    ) : (
+                      <span className="px-2 text-center font-mono text-[10px] text-amber-300">
+                        No Face
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-col gap-1 text-xs">
                     <p className="font-bold text-foreground">
-                      {inspectingTrack.has_real_face ?? inspectingTrack.has_confirmed_face ?? true
-                        ? 'Confirmed Facial Capture'
-                        : 'Subject Turned Away / Context ROI'}
+                      {inspectingTrack.has_real_face
+                        ? 'Confirmed Facial Capture (Needs Human Review)'
+                        : 'Person only, no face detected'}
                     </p>
                     <p className="text-muted-foreground">
-                      {inspectingTrack.has_real_face ?? inspectingTrack.has_confirmed_face ?? true
-                        ? 'Verified facial features (eyes, nose, mouth detected by neural net)'
-                        : 'Face was turned away from camera (showing back/side of head)'}
+                      {inspectingTrack.quality?.reason ||
+                        (inspectingTrack.has_real_face
+                          ? 'Verified facial features detected by YuNet'
+                          : 'No verified face detected; no guessed head crop produced.')}
                     </p>
-                    <div className="mt-1">
-                      {inspectingTrack.has_real_face ?? inspectingTrack.has_confirmed_face ?? true ? (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {inspectingTrack.has_real_face ? (
                         <Badge className="border-emerald-500/30 bg-emerald-500/20 text-[10px] text-emerald-300">
                           ★ CONFIRMED FACE
                         </Badge>
                       ) : (
                         <Badge className="border-amber-500/30 bg-amber-500/20 text-[10px] text-amber-300">
-                          ⚠️ FACE NOT VISIBLE (TURNED AWAY)
+                          PERSON ONLY · NO FACE DETECTED
+                        </Badge>
+                      )}
+                      {inspectingTrack.quality?.flags?.partial_face && (
+                        <Badge variant="outline" className="border-amber-500/40 text-[10px] text-amber-300">
+                          Partial Face
+                        </Badge>
+                      )}
+                      {inspectingTrack.quality?.flags?.likely_covered_lower_face && (
+                        <Badge variant="outline" className="border-amber-500/40 text-[10px] text-amber-300">
+                          Likely Covered Lower Face
                         </Badge>
                       )}
                     </div>
                   </div>
                 </div>
+
+                {/* Top Spaced Face Captures (up to 3 per person) */}
+                {inspectingTrack.top_faces && inspectingTrack.top_faces.length > 1 && (
+                  <div className="flex flex-col gap-2 rounded-xl border bg-muted/10 p-3">
+                    <span className="font-mono text-[11px] font-semibold text-muted-foreground">
+                      TOP {inspectingTrack.top_faces.length} TIME-SPACED FACE CAPTURES
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {inspectingTrack.top_faces.map((tf) => (
+                        <div key={tf.rank} className="flex flex-col gap-1 rounded-lg border bg-card p-1.5">
+                          <img
+                            src={tf.face_image_url.startsWith('http') ? tf.face_image_url : `${API_BASE_URL}${tf.face_image_url}`}
+                            alt={`Rank #${tf.rank}`}
+                            className="aspect-square w-full rounded object-cover"
+                          />
+                          <div className="flex justify-between font-mono text-[10px] text-muted-foreground">
+                            <span>#{tf.rank} · {formatTimestamp(tf.timestamp_sec)}</span>
+                            <span>{tf.score}%</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Right Column: Multi-Metric Analysis & Telemetry Table */}
@@ -1502,30 +1549,19 @@ export function VideoAnalysisView({
 
                 {/* Metric Bars */}
                 <div className="flex flex-col gap-3.5">
-                  {/* Laplacian Sharpness */}
+                  {/* Sharpness */}
                   <div>
                     <div className="mb-1 flex justify-between font-mono text-xs">
-                      <span className="text-muted-foreground">Laplacian Sharpness</span>
+                      <span className="text-muted-foreground">Sharpness (Denoised)</span>
                       <span className="font-bold text-cyan-400">
-                        {inspectingTrack.sharpness_score || inspectingTrack.quality?.sharpness || 180}{' '}
-                        - Crisp
+                        {inspectingTrack.quality?.sub_scores?.sharpness ?? inspectingTrack.quality?.sharpness_normalized ?? 0}%
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-muted">
                       <div
                         className="h-full rounded-full bg-cyan-400"
                         style={{
-                          width: `${Math.min(
-                            100,
-                            Math.max(
-                              20,
-                              ((inspectingTrack.sharpness_score ||
-                                inspectingTrack.quality?.sharpness ||
-                                180) /
-                                300) *
-                                100
-                            )
-                          )}%`,
+                          width: `${Math.min(100, Math.max(0, inspectingTrack.quality?.sub_scores?.sharpness ?? inspectingTrack.quality?.sharpness_normalized ?? 0))}%`,
                         }}
                       />
                     </div>
@@ -1536,25 +1572,14 @@ export function VideoAnalysisView({
                     <div className="mb-1 flex justify-between font-mono text-xs">
                       <span className="text-muted-foreground">Exposure Balance</span>
                       <span className="font-bold text-emerald-400">
-                        {inspectingTrack.exposure_score || inspectingTrack.quality?.exposure || 110}{' '}
-                        - Well Lit
+                        {inspectingTrack.quality?.sub_scores?.exposure ?? inspectingTrack.quality?.brightness_score ?? 0}%
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-muted">
                       <div
                         className="h-full rounded-full bg-emerald-400"
                         style={{
-                          width: `${Math.min(
-                            100,
-                            Math.max(
-                              20,
-                              ((inspectingTrack.exposure_score ||
-                                inspectingTrack.quality?.exposure ||
-                                110) /
-                                200) *
-                                100
-                            )
-                          )}%`,
+                          width: `${Math.min(100, Math.max(0, inspectingTrack.quality?.sub_scores?.exposure ?? inspectingTrack.quality?.brightness_score ?? 0))}%`,
                         }}
                       />
                     </div>
@@ -1566,35 +1591,33 @@ export function VideoAnalysisView({
                       <span className="text-muted-foreground">Facial Crop Resolution</span>
                       <span className="font-bold text-foreground">
                         {inspectingTrack.quality?.crop_width
-                          ? `${inspectingTrack.quality.crop_width}x${inspectingTrack.quality.crop_height}`
-                          : '160x180 px'}
+                          ? `${inspectingTrack.quality.crop_width}x${inspectingTrack.quality.crop_height} px`
+                          : '—'}
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-muted">
-                      <div className="h-full w-4/5 rounded-full bg-indigo-400" />
+                      <div
+                        className="h-full rounded-full bg-indigo-400"
+                        style={{
+                          width: `${Math.min(100, Math.max(0, inspectingTrack.quality?.sub_scores?.face_size ?? inspectingTrack.quality?.resolution_score ?? 0))}%`,
+                        }}
+                      />
                     </div>
                   </div>
 
                   {/* Overall Quality */}
                   <div>
                     <div className="mb-1 flex justify-between font-mono text-xs">
-                      <span className="text-muted-foreground">Overall Confidence</span>
+                      <span className="text-muted-foreground">Overall Quality Score</span>
                       <span className="font-bold text-cyan-300">
-                        {Math.round(
-                          inspectingTrack.best_score ??
-                            (inspectingTrack.quality_score ? inspectingTrack.quality_score * 100 : 85)
-                        )}
-                        %
+                        {Math.round(inspectingTrack.best_score ?? inspectingTrack.quality_score * 100)}%
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-muted">
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-500"
                         style={{
-                          width: `${Math.round(
-                            inspectingTrack.best_score ??
-                              (inspectingTrack.quality_score ? inspectingTrack.quality_score * 100 : 85)
-                          )}%`,
+                          width: `${Math.min(100, Math.max(0, Math.round(inspectingTrack.best_score ?? inspectingTrack.quality_score * 100)))}%`,
                         }}
                       />
                     </div>
@@ -1603,6 +1626,14 @@ export function VideoAnalysisView({
 
                 {/* Telemetry Metadata Table */}
                 <div className="mt-2 flex flex-col gap-2 border-t pt-3 font-mono text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Mask / Helmet / Cap:</span>
+                    <span className="text-foreground">
+                      {inspectingTrack.quality?.accessories?.mask ?? 'not assessed'} /{' '}
+                      {inspectingTrack.quality?.accessories?.helmet ?? 'not assessed'} /{' '}
+                      {inspectingTrack.quality?.accessories?.cap ?? 'not assessed'}
+                    </span>
+                  </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">First Tracked:</span>
                     <span className="text-foreground">
@@ -1618,7 +1649,7 @@ export function VideoAnalysisView({
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Active Duration:</span>
                     <span className="font-bold text-cyan-400">
-                      {inspectingTrack.duration_seconds || 1}s
+                      {inspectingTrack.duration_seconds ?? 0}s
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -1626,7 +1657,7 @@ export function VideoAnalysisView({
                     <span className="text-foreground">
                       {inspectingTrack.person_bbox
                         ? `[${inspectingTrack.person_bbox.join(', ')}]`
-                        : '[320, 140, 540, 680]'}
+                        : '—'}
                     </span>
                   </div>
                 </div>

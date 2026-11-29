@@ -161,25 +161,18 @@ class TestKestralPipeline(unittest.TestCase):
                 os.remove(tmp_video)
 
     # ----------------------------------------------------
-    # 7. Face detector graceful failure / fallback
+    # 7. Face detector strict behavior (no guessed head crops)
     # ----------------------------------------------------
     def test_07_face_detector_fallback(self):
-        # Create a face detector with no active YuNet network (simulating missing model or init failure)
         detector = FaceDetector()
-        detector.yunet = None
-
         dummy_frame = np.ones((400, 400, 3), dtype=np.uint8) * 120
         person_bbox = [100, 50, 300, 350]
 
-        # Must not raise an exception, must return upper-body fallback with has_real_face=False
+        # Must NEVER return a guessed head crop when no real face is visible
         result = detector.detect_face_in_person(dummy_frame, person_bbox)
-        self.assertIsNotNone(result)
-        self.assertFalse(result["has_real_face"])
-        self.assertEqual(result["confidence"], 0.0)
-        self.assertIn("bbox", result)
-        self.assertIn("face_crop", result)
+        self.assertIsNone(result)
 
-        # Full frame face detection returns empty list without error
+        # Full frame face detection returns empty list on blank image
         faces = detector.detect_faces(dummy_frame)
         self.assertEqual(faces, [])
 

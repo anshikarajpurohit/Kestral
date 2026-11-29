@@ -25,6 +25,7 @@ from services.person_detector import PersonDetector
 from services.face_detector import FaceDetector
 from services.ffmpeg_service import FFmpegService
 from services.clip_buffer_service import ClipBufferService
+from services.model_registry import inspect_loaded_models
 UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
 RESULTS_DIR = os.path.join(BASE_DIR, "results")
 # Storage folders
@@ -250,29 +251,39 @@ def sync_process_video_wrapper(task_id: str, video_path: str, output_dir: str):
                         db.flush()
                     track_map[p_num] = track
 
-                    crop_url = str(t_item.get("crop_url", ""))
-                    frame_url = str(t_item.get("full_frame_url", ""))
-                    crop_abs = os.path.join(BASE_DIR, crop_url.lstrip("/"))
+                    raw_crop_url = t_item.get("crop_url")
+                    crop_url = str(raw_crop_url) if raw_crop_url else None
+                    frame_url = str(t_item.get("clean_full_frame_url") or t_item.get("full_frame_url") or "")
+                    crop_abs = os.path.join(BASE_DIR, crop_url.lstrip("/")) if crop_url else None
                     frame_abs = os.path.join(BASE_DIR, frame_url.lstrip("/"))
 
-                    crop_hash = t_item.get("face_sha256") or (calculate_sha256(crop_abs) if os.path.exists(crop_abs) else None)
-                    frame_hash = t_item.get("full_frame_sha256") or (calculate_sha256(frame_abs) if os.path.exists(frame_abs) else None)
+                    crop_hash = t_item.get("face_sha256") or (calculate_sha256(crop_abs) if crop_abs and os.path.exists(crop_abs) else None)
+                    frame_hash = t_item.get("clean_full_frame_sha256") or t_item.get("full_frame_sha256") or (calculate_sha256(frame_abs) if os.path.exists(frame_abs) else None)
 
-                    q = t_item.get("quality", {}) or {}
-                    raw_score = t_item.get("best_score", q.get("overall_score", 0.0))
+                    q = t_item.get("quality") or {}
+                    sub = q.get("sub_scores") or {}
+                    raw_score = t_item.get("best_score")
+                    if raw_score is None:
+                        raw_score = q.get("overall_score", 0.0)
                     norm_score = round(float(raw_score) / 100.0, 4) if float(raw_score) > 1.0 else float(raw_score)
+
+                    face_conf_val = t_item.get("face_confidence")
+                    if face_conf_val is None and sub.get("detector_confidence") is not None:
+                        face_conf_val = float(sub["detector_confidence"]) / 100.0
+                    if face_conf_val is None:
+                        face_conf_val = 0.0
 
                     evidence = FaceEvidence(
                         track_id=track.track_id,
                         face_crop_path=crop_url,
                         full_frame_path=frame_url,
                         quality_score=norm_score,
-                        quality_grade=_normalize_quality_grade(q.get("grade", "C")),
-                        sharpness=float(q.get("sharpness", t_item.get("sharpness_score", 0.0))),
-                        brightness=float(q.get("brightness_score", t_item.get("exposure_score", 0.0))),
-                        contrast=float(q.get("contrast_score", 0.5)),
+                        quality_grade=_normalize_quality_grade(q.get("grade", "N/A")),
+                        sharpness=float(q.get("sharpness", 0.0)),
+                        brightness=float(q.get("brightness_score", 0.0)),
+                        contrast=float(q.get("contrast_score", 0.0)),
                         resolution=f"{q.get('crop_width', 0)}x{q.get('crop_height', 0)}",
-                        face_confidence=float(t_item.get("face_confidence", 0.0)) if t_item.get("face_confidence") is not None else 0.0,
+                        face_confidence=float(face_conf_val),
                         sha256_crop=crop_hash,
                         sha256_frame=frame_hash,
                         is_best=False
@@ -281,6 +292,33 @@ def sync_process_video_wrapper(task_id: str, video_path: str, output_dir: str):
                     db.flush()
 
                     ev_repo.promote_candidate_if_best(evidence)
+
+                    # Also persist additional top-3 spaced face crops for this person
+                    for tf in t_item.get("top_faces", []):
+                        if int(tf.get("rank", 1)) <= 1:
+                            continue
+                        tf_q = tf.get("quality") or q
+                        tf_score = float(tf.get("score", 0.0))
+                        tf_norm = round(tf_score / 100.0, 4) if tf_score > 1.0 else tf_score
+                        tf_conf = tf.get("face_confidence")
+                        if tf_conf is None:
+                            tf_conf = face_conf_val
+                        extra_ev = FaceEvidence(
+                            track_id=track.track_id,
+                            face_crop_path=tf.get("face_image_url"),
+                            full_frame_path=frame_url,
+                            quality_score=tf_norm,
+                            quality_grade=_normalize_quality_grade(tf_q.get("grade", "N/A")),
+                            sharpness=float(tf_q.get("sharpness", 0.0)),
+                            brightness=float(tf_q.get("brightness_score", 0.0)),
+                            contrast=float(tf_q.get("contrast_score", 0.0)),
+                            resolution=f"{tf_q.get('crop_width', 0)}x{tf_q.get('crop_height', 0)}",
+                            face_confidence=float(tf_conf),
+                            sha256_crop=tf.get("face_sha256"),
+                            sha256_frame=frame_hash,
+                            is_best=False,
+                        )
+                        db.add(extra_ev)
 
                 # Persist detected SurveillanceEvents + H.264 EvidenceClips
                 raw_events = results.get("events", [])
@@ -349,13 +387,20 @@ def sync_process_video_wrapper(task_id: str, video_path: str, output_dir: str):
 @app.get("/api/health")
 async def health_check():
     ff_status = FFmpegService.get_status()
-    return {
-        "status": "online",
+    model_report = inspect_loaded_models()
+    payload = {
+        "status": "online" if model_report["ready"] else "error",
         "service": "Kestral Evidence Engine",
         "version": "2.0.0",
         "cuda_available": False,
         "ffmpeg_available": ff_status["available"],
+        "models_ready": model_report["ready"],
+        "loaded_models": model_report["models"],
     }
+    if not model_report["ready"]:
+        payload["errors"] = model_report["errors"]
+        return JSONResponse(status_code=503, content=payload)
+    return payload
 
 
 @app.get("/api/ffmpeg/status")

@@ -6,6 +6,7 @@ import { API_BASE_URL } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import {
   PIPELINE_STEPS,
+  normalizeEvidenceTrack,
   type EvidenceTrack,
   type VideoAnalysisResult,
   type Investigation,
@@ -88,29 +89,7 @@ export function Dashboard({ className }: { className?: string } = {}) {
       if (histRes.status === 'fulfilled' && Array.isArray(histRes.value.data)) {
         const mapped: Investigation[] = histRes.value.data.map((h: any) => {
           const rawTracks = h.evidence_tracks || h.tracks || []
-          const normalizedTracks: EvidenceTrack[] = rawTracks.map((t: any) => ({
-            track_id: t.track_id,
-            best_frame_idx: t.best_frame_idx || 0,
-            best_timestamp: t.best_timestamp || 0,
-            quality_score: t.best_score ? t.best_score / 100 : t.quality_score || 0.8,
-            sharpness_score: t.quality?.sharpness || t.sharpness_score || 0,
-            exposure_score: t.quality?.exposure || t.exposure_score || 0,
-            resolution_score: 0.85,
-            symmetry_score: 0.8,
-            crop_url: t.face_image_url || t.crop_url || '',
-            full_frame_url: t.full_frame_url || '',
-            face_image_url: t.face_image_url,
-            best_score: t.best_score ?? (t.quality_score ? Math.round(t.quality_score * 100) : 80),
-            has_confirmed_face: t.has_real_face ?? t.has_confirmed_face ?? true,
-            has_real_face: t.has_real_face ?? t.has_confirmed_face ?? true,
-            duration_seconds: t.duration_seconds,
-            first_seen_time: t.first_seen_time,
-            last_seen_time: t.last_seen_time,
-            total_detections: t.total_detections,
-            person_bbox: t.person_bbox,
-            face_bbox: t.face_bbox,
-            quality: t.quality,
-          }))
+          const normalizedTracks: EvidenceTrack[] = rawTracks.map(normalizeEvidenceTrack)
 
           const normalizedResult: VideoAnalysisResult = {
             task_id: h.task_id,
@@ -275,29 +254,7 @@ export function Dashboard({ className }: { className?: string } = {}) {
             const finalResult = statusData.result
             if (finalResult) {
               const rawTracks = finalResult.evidence_tracks || finalResult.tracks || []
-              const normalizedTracks: EvidenceTrack[] = rawTracks.map((t: any) => ({
-                track_id: t.track_id,
-                best_frame_idx: t.best_frame_idx || 0,
-                best_timestamp: t.best_timestamp || 0,
-                quality_score: t.best_score ? t.best_score / 100 : t.quality_score || 0.8,
-                sharpness_score: t.quality?.sharpness || t.sharpness_score || 0,
-                exposure_score: t.quality?.exposure || t.exposure_score || 0,
-                resolution_score: 0.85,
-                symmetry_score: 0.8,
-                crop_url: t.face_image_url || t.crop_url || '',
-                full_frame_url: t.full_frame_url || '',
-                face_image_url: t.face_image_url,
-                best_score: t.best_score ?? (t.quality_score ? Math.round(t.quality_score * 100) : 80),
-                has_confirmed_face: t.has_real_face ?? t.has_confirmed_face ?? true,
-                has_real_face: t.has_real_face ?? t.has_confirmed_face ?? true,
-                duration_seconds: t.duration_seconds,
-                first_seen_time: t.first_seen_time,
-                last_seen_time: t.last_seen_time,
-                total_detections: t.total_detections,
-                person_bbox: t.person_bbox,
-                face_bbox: t.face_bbox,
-                quality: t.quality,
-              }))
+              const normalizedTracks: EvidenceTrack[] = rawTracks.map(normalizeEvidenceTrack)
 
               const normalizedResult: VideoAnalysisResult = {
                 ...finalResult,
@@ -358,29 +315,7 @@ export function Dashboard({ className }: { className?: string } = {}) {
     if (!inv.result) return
     const res = inv.result
     const rawTracks = res.evidence_tracks || (res as any).tracks || []
-    const normalizedTracks: EvidenceTrack[] = rawTracks.map((t: any) => ({
-      track_id: t.track_id,
-      best_frame_idx: t.best_frame_idx || 0,
-      best_timestamp: t.best_timestamp || 0,
-      quality_score: t.best_score ? t.best_score / 100 : t.quality_score || 0.8,
-      sharpness_score: t.quality?.sharpness || t.sharpness_score || 0,
-      exposure_score: t.quality?.exposure || t.exposure_score || 0,
-      resolution_score: 0.85,
-      symmetry_score: 0.8,
-      crop_url: t.face_image_url || t.crop_url || '',
-      full_frame_url: t.full_frame_url || '',
-      face_image_url: t.face_image_url,
-      best_score: t.best_score ?? (t.quality_score ? Math.round(t.quality_score * 100) : 80),
-      has_confirmed_face: t.has_real_face ?? t.has_confirmed_face ?? true,
-      has_real_face: t.has_real_face ?? t.has_confirmed_face ?? true,
-      duration_seconds: t.duration_seconds,
-      first_seen_time: t.first_seen_time,
-      last_seen_time: t.last_seen_time,
-      total_detections: t.total_detections,
-      person_bbox: t.person_bbox,
-      face_bbox: t.face_bbox,
-      quality: t.quality,
-    }))
+    const normalizedTracks: EvidenceTrack[] = rawTracks.map(normalizeEvidenceTrack)
 
     const normalizedResult: VideoAnalysisResult = {
       ...res,

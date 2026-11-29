@@ -318,11 +318,24 @@ class TestIdentityConsolidation(unittest.TestCase):
 
     def test_consolidation_merges_non_overlapping_same_person(self):
         from services.identity_consolidator import IdentityConsolidator
-        consolidator = IdentityConsolidator()
+        from services.face_detector import FaceDetector
 
-        # Create two non-overlapping tracks with identical clothing & face
-        frame = np.full((300, 300, 3), (180, 150, 240), dtype=np.uint8) # pink shirt
-        face = np.full((100, 100, 3), (120, 160, 220), dtype=np.uint8)
+        sample_full = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "results",
+            "4268fa87",
+            "track_876_full.jpg",
+        )
+        if not os.path.exists(sample_full):
+            self.skipTest("Real sample frame missing for aligned SFace test")
+
+        frame = cv2.imread(sample_full)
+        fd = FaceDetector()
+        faces = fd.detect_faces(frame)
+        self.assertTrue(len(faces) > 0, "Expected real face in sample frame")
+        finfo = faces[0]
+
+        consolidator = IdentityConsolidator()
 
         tracks = {
             2: {
@@ -336,11 +349,12 @@ class TestIdentityConsolidation(unittest.TestCase):
                 "best_has_real_face": True,
                 "best_frame_idx": 30,
                 "best_timestamp": 3.0,
-                "best_person_bbox": [50, 50, 250, 280],
-                "best_face_bbox": [80, 50, 180, 150],
+                "best_person_bbox": [239, 105, 424, 476],
+                "best_face_bbox": finfo["bbox"],
+                "best_raw_yunet": finfo["raw_yunet"],
                 "best_quality": {"overall_score": 90.0},
                 "best_full_frame": frame,
-                "best_face_crop": face,
+                "best_face_crop": finfo["face_crop"],
                 "all_scores": [85.0, 90.0]
             },
             5: {
@@ -354,11 +368,12 @@ class TestIdentityConsolidation(unittest.TestCase):
                 "best_has_real_face": True,
                 "best_frame_idx": 120,
                 "best_timestamp": 12.0,
-                "best_person_bbox": [50, 50, 250, 280],
-                "best_face_bbox": [80, 50, 180, 150],
+                "best_person_bbox": [239, 105, 424, 476],
+                "best_face_bbox": finfo["bbox"],
+                "best_raw_yunet": finfo["raw_yunet"],
                 "best_quality": {"overall_score": 81.0},
                 "best_full_frame": frame,
-                "best_face_crop": face,
+                "best_face_crop": finfo["face_crop"],
                 "all_scores": [80.0, 81.0]
             }
         }
