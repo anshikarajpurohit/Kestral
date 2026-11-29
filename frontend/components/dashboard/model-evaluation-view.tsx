@@ -81,20 +81,38 @@ interface EvaluationReport {
     total_samples: number
   }
   face_quality_checks: {
-    total_boundary_tests: number
-    passed: number
-    results: Array<{
+    total_boundary_tests?: number
+    passed?: number
+    results?: Array<{
       test: string
       expected: string
       actual: number | string
       passed: boolean
     }>
+    zero_size_handled?: boolean
+    black_frame_penalized?: boolean
+    white_frame_penalized?: boolean
+    sharp_contrast_rewarded?: boolean
+    back_of_head_capped?: boolean
   }
   best_frame_selection: {
-    tested_tracks: number
-    optimal_selections: number
+    tested_tracks?: number
+    tracks_evaluated?: number
+    optimal_selections?: number
+    optimal_frame_selected_count?: number
     accuracy_percentage: number
-    optimal_window_description: string
+    usable_evidence_fraction?: string
+    optimal_window_description?: string
+  }
+  corpus_telemetry?: {
+    videos_analyzed: number
+    total_frames: number
+    frames_processed: number
+    total_tracks: number
+    real_face_tracks: number
+    occluded_tracks: number
+    total_events_detected: number
+    mean_best_quality_score: number
   }
 }
 
@@ -352,7 +370,16 @@ export function ModelEvaluationView() {
               </Badge>
             </div>
             <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground font-mono">
-              <span>Selected: {report?.best_frame_selection.optimal_selections ?? '—'}/{report?.best_frame_selection.tested_tracks ?? '—'}</span>
+              <span>
+                Selected:{' '}
+                {report?.best_frame_selection.optimal_selections ??
+                  report?.best_frame_selection.optimal_frame_selected_count ??
+                  '—'}
+                /
+                {report?.best_frame_selection.tested_tracks ??
+                  report?.best_frame_selection.tracks_evaluated ??
+                  '—'}
+              </span>
               <span>Weights: 40/30/15/15</span>
             </div>
             <p className="mt-2 text-[11px] text-muted-foreground truncate">
@@ -488,13 +515,17 @@ export function ModelEvaluationView() {
               <div className="rounded-lg border border-border/40 bg-muted/20 p-3">
                 <span className="text-muted-foreground block text-[11px]">Execution Time</span>
                 <span className="text-lg font-bold text-cyan-400">
-                  {report?.system_telemetry?.elapsed_seconds ?? '13.3'}s
+                  {report?.system_telemetry?.elapsed_seconds !== undefined
+                    ? `${report.system_telemetry.elapsed_seconds}s`
+                    : '—'}
                 </span>
               </div>
               <div className="rounded-lg border border-border/40 bg-muted/20 p-3">
                 <span className="text-muted-foreground block text-[11px]">Peak RAM Usage</span>
                 <span className="text-lg font-bold text-emerald-400">
-                  {report?.system_telemetry?.memory_usage_mb ?? '409.6'} MB
+                  {report?.system_telemetry?.memory_usage_mb !== undefined
+                    ? `${report.system_telemetry.memory_usage_mb} MB`
+                    : '—'}
                 </span>
               </div>
               <div className="rounded-lg border border-border/40 bg-muted/20 p-3">
@@ -511,11 +542,34 @@ export function ModelEvaluationView() {
               </div>
             </div>
 
+            {report?.corpus_telemetry && (
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-border/40 bg-muted/15 p-3 font-mono text-[11px] sm:grid-cols-4">
+                <div>
+                  <span className="text-muted-foreground block">Analyzed Videos</span>
+                  <strong className="text-foreground">{report.corpus_telemetry.videos_analyzed}</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Tracks / Faces</span>
+                  <strong className="text-cyan-400">
+                    {report.corpus_telemetry.total_tracks} ({report.corpus_telemetry.real_face_tracks} faces)
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Mean Best Score</span>
+                  <strong className="text-emerald-400">{report.corpus_telemetry.mean_best_quality_score}%</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground block">Frames Processed</span>
+                  <strong className="text-foreground">{report.corpus_telemetry.frames_processed}</strong>
+                </div>
+              </div>
+            )}
+
             <div className="rounded-lg border border-border/40 bg-muted/10 p-3 text-xs text-muted-foreground flex items-start gap-2.5">
               <Info className="size-4 text-cyan-400 shrink-0 mt-0.5" />
               <p className="leading-relaxed">
-                Environment: Windows 11 · Python 3.12 · PyTorch TorchScript/ONNX Runtime CPU. Weights preserved unchanged
-                from Phase 1.
+                Environment: {report?.system_telemetry?.device || 'CPU (OpenCV DNN + PyTorch)'} · Updated{' '}
+                {report?.timestamp ? new Date(report.timestamp).toLocaleString() : '—'}
               </p>
             </div>
           </CardContent>

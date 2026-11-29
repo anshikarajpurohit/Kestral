@@ -1,20 +1,20 @@
 # Kestral AI — Model Performance & Evaluation Report
 
-**Generated:** 2026-10-14T14:24:45.877990Z  
-**Report ID:** `EVAL-1791987885`  
-**Total Benchmark Duration:** 22.66s  
+**Generated:** 2026-11-29T07:51:43.160322Z  
+**Report ID:** `EVAL-1795938703`  
+**Total Benchmark Duration:** 7.55s  
 
 ## 1. Person Detection Accuracy (IoU 0.50, Conf 0.35)
 
 | Metric | Value |
 | :--- | :--- |
-| **Precision** | 100.0% |
-| **Recall** | 6.7% |
-| **F1-Score** | 12.5% |
-| **mAP@0.50** | 6.7% |
-| True Positives | 8 |
+| **Precision** | 0.0% |
+| **Recall** | 0.0% |
+| **F1-Score** | 0.0% |
+| **mAP@0.50** | 0.0% |
+| True Positives | 0 |
 | False Positives | 0 |
-| False Negatives | 112 |
+| False Negatives | 120 |
 
 ### Performance by Condition
 
@@ -22,7 +22,7 @@
 | :--- | :---: | :---: | :---: | :---: |
 | `people_crossing_paths` | 0.0% | 0.0% | 0.0% | 0.0% |
 | `temporary_disappearance` | 0.0% | 0.0% | 0.0% | 0.0% |
-| `low_light_and_motion_blur` | 100.0% | 26.7% | 42.1% | 26.7% |
+| `low_light_and_motion_blur` | 0.0% | 0.0% | 0.0% | 0.0% |
 
 ## 2. Tracking Stability (ByteTrack)
 
@@ -35,6 +35,6 @@
 ## 3. Face Detection & Best-Frame Extraction
 
 - **Face Detection Precision:** 100.0%
-- **Face Detection Recall:** 26.7%
+- **Face Detection Recall:** 28.3%
 - **Best-Frame Accuracy:** 100.0%
 - **Usable Evidence Fraction:** 1/1

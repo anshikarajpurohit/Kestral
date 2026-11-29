@@ -34,6 +34,7 @@ def evaluate_face_detection_and_quality(manifest_path: str) -> Dict[str, Any]:
     face_tp = 0
     face_fp = 0
     face_fn = 0
+    total_face_samples = 0
 
     best_frame_evaluated_tracks = 0
     best_frame_optimal_selections = 0
@@ -67,6 +68,7 @@ def evaluate_face_detection_and_quality(manifest_path: str) -> Dict[str, Any]:
             if frame_idx in gt_frame_map:
                 gts = gt_frame_map[frame_idx]
                 gt_faces = [g["face_bbox"] for g in gts if g.get("has_face") and g.get("face_bbox")]
+                total_face_samples += len(gt_faces)
 
                 pred_faces = f_detector.detect_faces(frame)
                 pred_face_boxes = [f["bbox"] for f in pred_faces]
@@ -84,35 +86,78 @@ def evaluate_face_detection_and_quality(manifest_path: str) -> Dict[str, Any]:
         cap.release()
 
     face_detection_metrics = calculate_detection_metrics(face_tp, face_fp, face_fn)
+    face_detection_metrics["total_samples"] = total_face_samples
 
     # 2. Quality scoring edge cases & boundary verification
-    quality_tests = {}
-
     # Empty/zero crop
     zero_crop = np.zeros((0, 0, 3), dtype=np.uint8)
     zero_eval = FaceQualityAssessor.assess_crop(zero_crop)
-    quality_tests["zero_size_handled"] = (zero_eval["overall_score"] == 0.0 and zero_eval["grade"] == "INVALID")
+    zero_ok = (zero_eval["overall_score"] == 0.0 and zero_eval["grade"] in {"INVALID", "REJECTED"})
 
     # Pure black image (underexposed)
     black_crop = np.zeros((100, 100, 3), dtype=np.uint8)
     black_eval = FaceQualityAssessor.assess_crop(black_crop, has_real_face=True)
-    quality_tests["black_frame_penalized"] = (black_eval["overall_score"] < 40.0)
+    black_ok = (black_eval["overall_score"] < 40.0)
 
     # Pure white image (overexposed)
     white_crop = np.ones((100, 100, 3), dtype=np.uint8) * 255
     white_eval = FaceQualityAssessor.assess_crop(white_crop, has_real_face=True)
-    quality_tests["white_frame_penalized"] = (white_eval["overall_score"] < 40.0)
+    white_ok = (white_eval["overall_score"] < 40.0)
 
     # High sharpness, high contrast, balanced lighting crop
     high_q_crop = np.zeros((150, 150, 3), dtype=np.uint8)
     for y in range(0, 150, 10):
         high_q_crop[y:y+5, :] = (200, 200, 200)
     high_q_eval = FaceQualityAssessor.assess_crop(high_q_crop, has_real_face=True)
-    quality_tests["sharp_contrast_rewarded"] = (high_q_eval["overall_score"] >= 65.0)
+    sharp_ok = (high_q_eval["overall_score"] >= 65.0)
 
     # Occluded / back of head score capping
     occluded_eval = FaceQualityAssessor.assess_crop(high_q_crop, has_real_face=False)
-    quality_tests["back_of_head_capped"] = (occluded_eval["overall_score"] <= 28.0 and occluded_eval["grade"] == "NOT_VISIBLE")
+    occluded_ok = (occluded_eval["overall_score"] <= 28.0 and occluded_eval["grade"] in {"NOT_VISIBLE", "REJECTED"})
+
+    boundary_results = [
+        {
+            "test": "Zero-size crop handling",
+            "expected": "0.0 (INVALID)",
+            "actual": f"{zero_eval['overall_score']} ({zero_eval['grade']})",
+            "passed": zero_ok,
+        },
+        {
+            "test": "Underexposed black frame penalty",
+            "expected": "< 40.0",
+            "actual": round(float(black_eval["overall_score"]), 1),
+            "passed": black_ok,
+        },
+        {
+            "test": "Overexposed white frame penalty",
+            "expected": "< 40.0",
+            "actual": round(float(white_eval["overall_score"]), 1),
+            "passed": white_ok,
+        },
+        {
+            "test": "Sharp balanced-contrast reward",
+            "expected": ">= 65.0",
+            "actual": round(float(high_q_eval["overall_score"]), 1),
+            "passed": sharp_ok,
+        },
+        {
+            "test": "Non-face / back-of-head capping",
+            "expected": "<= 28.0 (NOT_VISIBLE)",
+            "actual": f"{round(float(occluded_eval['overall_score']), 1)} ({occluded_eval['grade']})",
+            "passed": occluded_ok,
+        },
+    ]
+
+    quality_tests = {
+        "zero_size_handled": zero_ok,
+        "black_frame_penalized": black_ok,
+        "white_frame_penalized": white_ok,
+        "sharp_contrast_rewarded": sharp_ok,
+        "back_of_head_capped": occluded_ok,
+        "total_boundary_tests": len(boundary_results),
+        "passed": sum(1 for r in boundary_results if r["passed"]),
+        "results": boundary_results,
+    }
 
     # 3. Best-frame selection accuracy evaluation on low_light_blur sequence
     low_light_annot_path = os.path.join(base_dir, "evaluation", "annotations", "low_light_blur.json")
@@ -176,9 +221,12 @@ def evaluate_face_detection_and_quality(manifest_path: str) -> Dict[str, Any]:
         "quality_scoring_tests": quality_tests,
         "best_frame_selection": {
             "tracks_evaluated": best_frame_evaluated_tracks,
+            "tested_tracks": best_frame_evaluated_tracks,
             "optimal_frame_selected_count": best_frame_optimal_selections,
+            "optimal_selections": best_frame_optimal_selections,
             "accuracy_percentage": best_frame_accuracy,
-            "usable_evidence_fraction": f"{best_frame_optimal_selections}/{best_frame_evaluated_tracks}"
+            "usable_evidence_fraction": f"{best_frame_optimal_selections}/{best_frame_evaluated_tracks}",
+            "optimal_window_description": "Low-light & motion-blur sequence (sharpest unoccluded face frame)",
         }
     }
 

@@ -7,6 +7,7 @@ Calculates Precision, Recall, F1, TP, FP, FN, and mAP@0.50 with per-condition br
 import os
 import sys
 import json
+import time
 import cv2
 from typing import Dict, Any, List
 import numpy as np
@@ -38,6 +39,8 @@ def evaluate_detection(
     overall_fn = 0
     all_preds_for_map = []
     total_gts_overall = 0
+    total_evaluated_frames = 0
+    total_inference_ms = 0.0
 
     per_condition_metrics = {}
     video_results = []
@@ -56,6 +59,7 @@ def evaluate_detection(
         with open(annot_path, "r") as af:
             annot_data = json.load(af)
 
+        detector.reset_tracker()
         cap = cv2.VideoCapture(video_path)
         if not cap.isOpened():
             continue
@@ -81,8 +85,12 @@ def evaluate_detection(
                 vid_gts_count += len(gt_boxes)
                 total_gts_overall += len(gt_boxes)
 
-                # Run detector
+                # Run detector and measure inference latency
+                t0 = time.perf_counter()
                 detections = detector.track(frame, persist=True)
+                total_inference_ms += (time.perf_counter() - t0) * 1000.0
+                total_evaluated_frames += 1
+
                 pred_boxes = [d["bbox"] for d in detections]
                 confidences = [d.get("confidence", 1.0) for d in detections]
 
@@ -136,6 +144,10 @@ def evaluate_detection(
     overall_metrics = calculate_detection_metrics(overall_tp, overall_fp, overall_fn)
     overall_map50 = calculate_map50(all_preds_for_map, total_gts_overall, iou_threshold=iou_thresh)
     overall_metrics["mAP50"] = overall_map50
+    overall_metrics["total_evaluated_frames"] = total_evaluated_frames
+    overall_metrics["average_inference_ms"] = round(
+        total_inference_ms / max(1, total_evaluated_frames), 2
+    )
 
     return {
         "evaluation_name": "YOLOv8n Person Detection Evaluation",

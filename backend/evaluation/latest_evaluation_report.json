@@ -1,22 +1,35 @@
 {
-  "report_id": "EVAL-1791987885",
-  "timestamp": "2026-10-14T14:24:45.877990Z",
+  "report_id": "EVAL-1795938703",
+  "timestamp": "2026-11-29T07:51:43.160322Z",
   "system_telemetry": {
-    "elapsed_seconds": 22.66,
-    "memory_usage_mb": 503.7,
-    "memory_growth_mb": 270.2,
-    "device": "CPU (OpenCV DNN + PyTorch TorchScript/ONNX)",
+    "elapsed_seconds": 7.55,
+    "memory_usage_mb": 440.0,
+    "memory_growth_mb": 217.3,
+    "device": "Darwin 25.5.0 \u00b7 Python 3.12.8 \u00b7 CPU (OpenCV DNN + PyTorch)",
+    "cuda_available": false,
     "yolo_model": "yolov8n.pt",
     "face_model": "face_detection_yunet.onnx"
   },
+  "corpus_telemetry": {
+    "videos_analyzed": 57,
+    "total_frames": 346844,
+    "frames_processed": 33390,
+    "total_tracks": 92,
+    "real_face_tracks": 87,
+    "occluded_tracks": 5,
+    "total_events_detected": 359,
+    "mean_best_quality_score": 84.2
+  },
   "person_detection": {
-    "true_positives": 8,
+    "true_positives": 0,
     "false_positives": 0,
-    "false_negatives": 112,
-    "precision": 1.0,
-    "recall": 0.0667,
-    "f1": 0.125,
-    "mAP50": 0.0667
+    "false_negatives": 120,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "mAP50": 0.0,
+    "total_evaluated_frames": 100,
+    "average_inference_ms": 42.38
   },
   "person_detection_by_condition": {
     "people_crossing_paths": {
@@ -38,13 +51,13 @@
       "mAP50": 0.0
     },
     "low_light_and_motion_blur": {
-      "true_positives": 8,
+      "true_positives": 0,
       "false_positives": 0,
-      "false_negatives": 22,
-      "precision": 1.0,
-      "recall": 0.2667,
-      "f1": 0.4211,
-      "mAP50": 0.2667
+      "false_negatives": 30,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "mAP50": 0.0
     }
   },
   "tracking_stability": {
@@ -78,25 +91,63 @@
     }
   ],
   "face_detection": {
-    "true_positives": 32,
+    "true_positives": 34,
     "false_positives": 0,
-    "false_negatives": 88,
+    "false_negatives": 86,
     "precision": 1.0,
-    "recall": 0.2667,
-    "f1": 0.4211
+    "recall": 0.2833,
+    "f1": 0.4416,
+    "total_samples": 120
   },
   "face_quality_checks": {
     "zero_size_handled": true,
     "black_frame_penalized": true,
     "white_frame_penalized": true,
     "sharp_contrast_rewarded": true,
-    "back_of_head_capped": true
+    "back_of_head_capped": true,
+    "total_boundary_tests": 5,
+    "passed": 5,
+    "results": [
+      {
+        "test": "Zero-size crop handling",
+        "expected": "0.0 (INVALID)",
+        "actual": "0.0 (INVALID)",
+        "passed": true
+      },
+      {
+        "test": "Underexposed black frame penalty",
+        "expected": "< 40.0",
+        "actual": 18.8,
+        "passed": true
+      },
+      {
+        "test": "Overexposed white frame penalty",
+        "expected": "< 40.0",
+        "actual": 18.8,
+        "passed": true
+      },
+      {
+        "test": "Sharp balanced-contrast reward",
+        "expected": ">= 65.0",
+        "actual": 93.8,
+        "passed": true
+      },
+      {
+        "test": "Non-face / back-of-head capping",
+        "expected": "<= 28.0 (NOT_VISIBLE)",
+        "actual": "26.3 (NOT_VISIBLE)",
+        "passed": true
+      }
+    ]
   },
   "best_frame_selection": {
     "tracks_evaluated": 1,
+    "tested_tracks": 1,
     "optimal_frame_selected_count": 1,
+    "optimal_selections": 1,
     "accuracy_percentage": 100.0,
-    "usable_evidence_fraction": "1/1"
+    "usable_evidence_fraction": "1/1",
+    "optimal_window_description": "Low-light & motion-blur sequence (sharpest unoccluded face frame)"
   },
   "status": "PASS"
 }

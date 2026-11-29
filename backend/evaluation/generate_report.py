@@ -8,8 +8,10 @@ import os
 import sys
 import time
 import json
+import platform
 import psutil
-from datetime import datetime
+import torch
+from datetime import datetime, timezone
 from typing import Dict, Any
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -17,6 +19,56 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from evaluation.evaluate_detection import evaluate_detection
 from evaluation.evaluate_tracking import evaluate_tracking
 from evaluation.evaluate_face_quality import evaluate_face_detection_and_quality
+
+
+def _collect_corpus_telemetry(results_dir: str) -> Dict[str, Any]:
+    """Aggregates real measured telemetry across processed surveillance results on disk."""
+    videos_count = 0
+    total_frames = 0
+    processed_frames = 0
+    total_tracks = 0
+    real_face_tracks = 0
+    total_events = 0
+    best_scores = []
+
+    if os.path.exists(results_dir):
+        for folder in os.listdir(results_dir):
+            if folder in {"eval_best_frame_test", "test_eval_track"}:
+                continue
+            rjson = os.path.join(results_dir, folder, "results.json")
+            if not os.path.isfile(rjson):
+                continue
+            try:
+                with open(rjson, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                meta = data.get("metadata", {})
+                tracks = data.get("tracks", [])
+                events = data.get("events", [])
+                videos_count += 1
+                total_frames += int(meta.get("total_frames", 0) or 0)
+                processed_frames += int(meta.get("frames_processed", 0) or 0)
+                total_tracks += len(tracks)
+                total_events += len(events)
+                for t in tracks:
+                    if t.get("has_real_face"):
+                        real_face_tracks += 1
+                    score = t.get("best_score")
+                    if isinstance(score, (int, float)):
+                        best_scores.append(float(score))
+            except Exception:
+                continue
+
+    mean_best = round(sum(best_scores) / len(best_scores), 1) if best_scores else 0.0
+    return {
+        "videos_analyzed": videos_count,
+        "total_frames": total_frames,
+        "frames_processed": processed_frames,
+        "total_tracks": total_tracks,
+        "real_face_tracks": real_face_tracks,
+        "occluded_tracks": max(0, total_tracks - real_face_tracks),
+        "total_events_detected": total_events,
+        "mean_best_quality_score": mean_best,
+    }
 
 def generate_full_evaluation_report() -> Dict[str, Any]:
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,18 +89,26 @@ def generate_full_evaluation_report() -> Dict[str, Any]:
 
     elapsed_sec = round(time.time() - t_start, 2)
     mem_after_mb = proc.memory_info().rss / (1024 * 1024)
+    cuda_available = bool(torch.cuda.is_available())
+    device_desc = (
+        f"{platform.system()} {platform.release()} · Python {platform.python_version()} · "
+        f"{'CUDA GPU' if cuda_available else 'CPU'} (OpenCV DNN + PyTorch)"
+    )
+    corpus_telemetry = _collect_corpus_telemetry(os.path.join(base_dir, "results"))
 
     full_report = {
         "report_id": f"EVAL-{int(time.time())}",
-        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "system_telemetry": {
             "elapsed_seconds": elapsed_sec,
             "memory_usage_mb": round(mem_after_mb, 1),
             "memory_growth_mb": round(mem_after_mb - mem_before_mb, 1),
-            "device": "CPU (OpenCV DNN + PyTorch TorchScript/ONNX)",
+            "device": device_desc,
+            "cuda_available": cuda_available,
             "yolo_model": "yolov8n.pt",
             "face_model": "face_detection_yunet.onnx"
         },
+        "corpus_telemetry": corpus_telemetry,
         "person_detection": det_report["overall"],
         "person_detection_by_condition": det_report["per_condition"],
         "tracking_stability": track_report["overall"],
