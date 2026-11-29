@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import Image from 'next/image'
 import axios from 'axios'
 import { Play, AlertTriangle, Loader2, Film } from 'lucide-react'
@@ -32,15 +32,22 @@ function formatUploadTime(date: Date) {
 export function VideoPreview({
   video,
   result,
+  taskId,
+  isProcessing = false,
   onPreviewTranscoded,
 }: {
   video: UploadedVideo | null
   result?: VideoAnalysisResult | null
+  taskId?: string | null
+  isProcessing?: boolean
   onPreviewTranscoded?: (newUrl: string, ffmpegMeta?: any) => void
 }) {
   const [loadedMeta, setLoadedMeta] = useState<{ url: string; duration: string; resolution: string } | null>(null)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
   const [transcoding, setTranscoding] = useState(false)
+  const autoTriedTasksRef = useRef<Set<string>>(new Set())
+
+  const effectiveTaskId = result?.task_id || taskId || null
 
   useEffect(() => {
     setPlaybackError(null)
@@ -63,12 +70,13 @@ export function VideoPreview({
       }
     : SAMPLE_METADATA
 
-  const handleTranscodePreview = async () => {
-    if (!result?.task_id) return
+  const handleTranscodePreview = useCallback(async (targetTaskId?: string | null) => {
+    const tid = targetTaskId || effectiveTaskId
+    if (!tid) return
     try {
       setTranscoding(true)
       setPlaybackError(null)
-      const res = await axios.post(`${API_BASE_URL}/api/tasks/${result.task_id}/transcode-preview`, {}, { timeout: 300000 })
+      const res = await axios.post(`${API_BASE_URL}/api/tasks/${tid}/transcode-preview`, {}, { timeout: 300000 })
       if (res.data?.video_url) {
         onPreviewTranscoded?.(res.data.video_url, res.data.ffmpeg)
       }
@@ -77,7 +85,19 @@ export function VideoPreview({
     } finally {
       setTranscoding(false)
     }
-  }
+  }, [effectiveTaskId, onPreviewTranscoded])
+
+  const isAviOrHevc = Boolean(video?.name?.toLowerCase().endsWith('.avi') && !video.url.endsWith('_preview.mp4'))
+
+  // Automatically transcode incompatible AVI/HEVC previews via FFmpeg when a taskId is known
+  useEffect(() => {
+    if (!effectiveTaskId || isProcessing || transcoding) return
+    if (video?.url?.endsWith('_preview.mp4')) return
+    if (!(playbackError || isAviOrHevc)) return
+    if (autoTriedTasksRef.current.has(effectiveTaskId)) return
+    autoTriedTasksRef.current.add(effectiveTaskId)
+    void handleTranscodePreview(effectiveTaskId)
+  }, [effectiveTaskId, isProcessing, transcoding, video?.url, playbackError, isAviOrHevc, handleTranscodePreview])
 
   const items = [
     { label: 'Duration', value: metadata.duration },
@@ -86,7 +106,7 @@ export function VideoPreview({
     { label: 'Upload Time', value: metadata.uploadTime },
   ]
 
-  const isAviOrHevc = Boolean(video?.name?.toLowerCase().endsWith('.avi') && !video.url.endsWith('_preview.mp4'))
+  const preparingPreview = (playbackError || isAviOrHevc) && (transcoding || (isProcessing && !video?.url?.endsWith('_preview.mp4')))
 
   return (
     <section aria-labelledby="preview-heading" className="flex flex-col gap-4">
@@ -140,32 +160,37 @@ export function VideoPreview({
 
               {(playbackError || isAviOrHevc) && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/85 p-6 text-center text-white backdrop-blur-sm">
-                  <AlertTriangle className="size-8 text-amber-400" />
-                  <div className="max-w-md space-y-1">
-                    <p className="text-sm font-semibold">Browser Video Preview Incompatible</p>
-                    <p className="text-xs text-zinc-300">
-                      {playbackError || 'AVI / HEVC surveillance streams require FFmpeg H.264 transcoding for browser playback.'}
-                    </p>
-                  </div>
-                  {result?.task_id && (
-                    <Button
-                      size="sm"
-                      disabled={transcoding}
-                      onClick={handleTranscodePreview}
-                      className="gap-2 bg-cyan-600 text-white hover:bg-cyan-500"
-                    >
-                      {transcoding ? (
-                        <>
-                          <Loader2 className="size-4 animate-spin" />
-                          Transcoding to H.264 via FFmpeg...
-                        </>
-                      ) : (
-                        <>
+                  {preparingPreview ? (
+                    <>
+                      <Loader2 className="size-8 animate-spin text-cyan-400" />
+                      <div className="max-w-md space-y-1">
+                        <p className="text-sm font-semibold">Preparing H.264 Browser Preview (FFmpeg)</p>
+                        <p className="text-xs text-zinc-300">
+                          Converting native surveillance stream (HEVC / AVI) into browser-playable H.264 MP4 automatically...
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangle className="size-8 text-amber-400" />
+                      <div className="max-w-md space-y-1">
+                        <p className="text-sm font-semibold">Browser Video Preview Incompatible</p>
+                        <p className="text-xs text-zinc-300">
+                          {playbackError || 'AVI / HEVC surveillance streams require FFmpeg H.264 transcoding for browser playback.'}
+                        </p>
+                      </div>
+                      {effectiveTaskId && (
+                        <Button
+                          size="sm"
+                          disabled={transcoding}
+                          onClick={() => handleTranscodePreview(effectiveTaskId)}
+                          className="gap-2 bg-cyan-600 text-white hover:bg-cyan-500"
+                        >
                           <Film className="size-4" />
                           Convert to H.264 Preview (FFmpeg)
-                        </>
+                        </Button>
                       )}
-                    </Button>
+                    </>
                   )}
                 </div>
               )}

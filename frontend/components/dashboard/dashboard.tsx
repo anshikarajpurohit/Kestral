@@ -58,6 +58,7 @@ export function Dashboard({ className }: { className?: string } = {}) {
 
   const activeTaskIdRef = useRef<string | null>(null)
   const failureCountRef = useRef(0)
+  const prevBlobUrlRef = useRef<string | null>(null)
 
   // Fetch telemetry & history from backend
   const refreshBackendData = useCallback(async () => {
@@ -169,13 +170,20 @@ export function Dashboard({ className }: { className?: string } = {}) {
   }, [refreshBackendData])
 
   useEffect(() => {
-    if (!video) return
+    const currentUrl = video?.url || null
+    if (prevBlobUrlRef.current && prevBlobUrlRef.current !== currentUrl && prevBlobUrlRef.current.startsWith('blob:')) {
+      URL.revokeObjectURL(prevBlobUrlRef.current)
+    }
+    prevBlobUrlRef.current = currentUrl
+  }, [video?.url])
+
+  useEffect(() => {
     return () => {
-      if (video.url.startsWith('blob:')) {
-        URL.revokeObjectURL(video.url)
+      if (prevBlobUrlRef.current && prevBlobUrlRef.current.startsWith('blob:')) {
+        URL.revokeObjectURL(prevBlobUrlRef.current)
       }
     }
-  }, [video])
+  }, [])
 
   // Video Upload & Pipeline Execution
   async function handleFileSelected(file: File) {
@@ -238,7 +246,15 @@ export function Dashboard({ className }: { className?: string } = {}) {
             error: statusData.error,
           })
 
-          if (statusData.status === 'processing') {
+          if (statusData.preview_ready && statusData.video_url) {
+            setVideo((prev) =>
+              prev && prev.url !== statusData.video_url
+                ? { ...prev, url: statusData.video_url }
+                : prev
+            )
+          }
+
+          if (statusData.status === 'processing' || statusData.status === 'queued') {
             const pct = statusData.progress || 0
             if (pct < 15) setActiveStep(1) // Frame Extraction
             else if (pct < 35) setActiveStep(2) // Person Detection
@@ -426,6 +442,8 @@ export function Dashboard({ className }: { className?: string } = {}) {
                 <VideoPreview
                   video={video}
                   result={activeResult}
+                  taskId={taskTelemetry?.taskId || activeResult?.task_id}
+                  isProcessing={uploading || processing}
                   onPreviewTranscoded={handlePreviewTranscoded}
                 />
                 <BestFace loading={processing || uploading} track={selectedTrack} />

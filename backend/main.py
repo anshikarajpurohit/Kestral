@@ -108,9 +108,29 @@ async def business_rule_handler(request: Request, exc: BusinessRuleException):
 
 # Thread pool for CPU/GPU heavy vision tasks
 executor = ThreadPoolExecutor(max_workers=2)
+preview_executor = ThreadPoolExecutor(max_workers=2)
 
-# In-memory task registry
+# In-memory task registry and background preview futures
 TASKS: Dict[str, Dict[str, Any]] = {}
+PREVIEW_FUTURES: Dict[str, Any] = {}
+
+
+def _prepare_preview_for_task(task_id: str, video_path: str) -> Dict[str, Any]:
+    """Generates a browser-playable H.264 preview immediately upon upload and updates TASKS."""
+    preview_filename = f"{task_id}_preview.mp4"
+    preview_abs = os.path.join(UPLOADS_DIR, preview_filename)
+    res = FFmpegService.ensure_browser_preview(
+        video_path=video_path,
+        preview_output_path=preview_abs,
+        timeout_sec=600,
+    )
+    if task_id in TASKS:
+        if res.get("transcoded") and os.path.exists(preview_abs):
+            TASKS[task_id]["video_url"] = f"/uploads/{preview_filename}"
+            TASKS[task_id]["preview_ready"] = True
+        elif res.get("status") == "native_playable":
+            TASKS[task_id]["preview_ready"] = True
+    return res
 
 def _normalize_quality_grade(raw_grade: Optional[str]) -> str:
     """Maps descriptive quality grades to <=8 char schema-safe codes."""
@@ -154,11 +174,22 @@ def sync_process_video_wrapper(task_id: str, video_path: str, output_dir: str):
                 "progress": 99.8,
             })
 
-        ffmpeg_res = FFmpegService.ensure_browser_preview(
-            video_path=video_path,
-            preview_output_path=preview_abs_path,
-            timeout_sec=600,
-        )
+        preview_fut = PREVIEW_FUTURES.pop(task_id, None)
+        if preview_fut is not None:
+            try:
+                ffmpeg_res = preview_fut.result(timeout=600)
+            except Exception as exc:
+                ffmpeg_res = {
+                    "status": "transcode_failed",
+                    "transcoded": False,
+                    "error": str(exc),
+                }
+        else:
+            ffmpeg_res = FFmpegService.ensure_browser_preview(
+                video_path=video_path,
+                preview_output_path=preview_abs_path,
+                timeout_sec=600,
+            )
         if ffmpeg_res.get("transcoded") and os.path.exists(preview_abs_path):
             playable_video_url = f"/uploads/{preview_filename}"
             playback_source_path = preview_abs_path
@@ -427,14 +458,20 @@ async def transcode_task_preview(task_id: str):
 
     preview_filename = f"{task_id}_preview.mp4"
     preview_abs = os.path.join(UPLOADS_DIR, preview_filename)
-    loop = asyncio.get_event_loop()
-    res = await loop.run_in_executor(
-        executor,
-        FFmpegService.ensure_browser_preview,
-        source_file,
-        preview_abs,
-        600,
-    )
+    in_flight = PREVIEW_FUTURES.get(task_id)
+    if in_flight is not None:
+        loop = asyncio.get_event_loop()
+        res = await loop.run_in_executor(preview_executor, lambda: in_flight.result(timeout=600))
+        PREVIEW_FUTURES.pop(task_id, None)
+    else:
+        loop = asyncio.get_event_loop()
+        res = await loop.run_in_executor(
+            preview_executor,
+            FFmpegService.ensure_browser_preview,
+            source_file,
+            preview_abs,
+            600,
+        )
 
     if res.get("status") in {"ffmpeg_missing", "transcode_failed"}:
         raise HTTPException(status_code=500, detail=res.get("error") or "FFmpeg transcoding failed")
@@ -466,6 +503,10 @@ async def transcode_task_preview(task_id: str):
                 json.dump(data, f, indent=2)
         except Exception:
             pass
+
+    if task_id in TASKS:
+        TASKS[task_id]["video_url"] = playable_url
+        TASKS[task_id]["preview_ready"] = True
 
     return {
         "task_id": task_id,
@@ -538,6 +579,7 @@ async def upload_and_process(
         "task_id": task_id,
         "filename": clean_filename,
         "video_url": f"/uploads/{saved_filename}",
+        "preview_ready": False,
         "status": "queued",
         "progress": 0.0,
         "tracks_count": 0,
@@ -545,6 +587,12 @@ async def upload_and_process(
         "total_frames": 0,
         "processing_fps": 0.0
     }
+
+    # Immediately start H.264 browser preview transcoding in parallel with vision pipeline
+    try:
+        PREVIEW_FUTURES[task_id] = preview_executor.submit(_prepare_preview_for_task, task_id, video_path)
+    except Exception:
+        pass
 
     # Dispatch to background thread pool
     background_tasks.add_task(

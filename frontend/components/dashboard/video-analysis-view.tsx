@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import Image from 'next/image'
 import {
   UploadCloud,
@@ -139,6 +139,9 @@ export function VideoAnalysisView({
   const [duration, setDuration] = useState(0)
   const [videoPlaybackError, setVideoPlaybackError] = useState<string | null>(null)
   const [transcodingPreview, setTranscodingPreview] = useState(false)
+  const autoTriedTasksRef = useRef<Set<string>>(new Set())
+
+  const effectiveTaskId = activeResult?.task_id || taskTelemetry?.taskId || null
 
   // Evidence Dossier Inspector modal state
   const [inspectingTrack, setInspectingTrack] = useState<EvidenceTrack | null>(null)
@@ -178,13 +181,14 @@ export function VideoAnalysisView({
     setDuration(activeResult?.summary?.duration_seconds || 0)
   }, [video?.url, activeResult?.task_id])
 
-  const handleTranscodePreview = async () => {
-    if (!activeResult?.task_id) return
+  const handleTranscodePreview = useCallback(async (targetTaskId?: string | null) => {
+    const tid = targetTaskId || effectiveTaskId
+    if (!tid) return
     try {
       setTranscodingPreview(true)
       setVideoPlaybackError(null)
       const res = await axios.post(
-        `${API_BASE_URL}/api/tasks/${activeResult.task_id}/transcode-preview`,
+        `${API_BASE_URL}/api/tasks/${tid}/transcode-preview`,
         {},
         { timeout: 300000 }
       )
@@ -196,7 +200,22 @@ export function VideoAnalysisView({
     } finally {
       setTranscodingPreview(false)
     }
-  }
+  }, [effectiveTaskId, onPreviewTranscoded])
+
+  const isAviStreamError = Boolean(
+    playerMode === 'stream' &&
+      video?.name?.toLowerCase().endsWith('.avi') &&
+      !video?.url?.endsWith('_preview.mp4')
+  )
+
+  useEffect(() => {
+    if (!effectiveTaskId || uploading || processing || transcodingPreview) return
+    if (video?.url?.endsWith('_preview.mp4')) return
+    if (!(videoPlaybackError || isAviStreamError)) return
+    if (autoTriedTasksRef.current.has(effectiveTaskId)) return
+    autoTriedTasksRef.current.add(effectiveTaskId)
+    void handleTranscodePreview(effectiveTaskId)
+  }, [effectiveTaskId, uploading, processing, transcodingPreview, video?.url, videoPlaybackError, isAviStreamError, handleTranscodePreview])
 
   const currentEvent = useMemo(() => {
     return surveillanceEvents.find((e) => e.event_id === selectedEventId) || null
@@ -823,38 +842,40 @@ export function VideoAnalysisView({
               playsInline
             />
 
-            {(videoPlaybackError ||
-              (playerMode === 'stream' &&
-                video?.name?.toLowerCase().endsWith('.avi') &&
-                !videoSourceUrl.endsWith('_preview.mp4'))) && (
+            {(videoPlaybackError || isAviStreamError) && (
               <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 p-6 text-center text-white backdrop-blur-sm">
-                <AlertCircle className="size-8 text-amber-400" />
-                <div className="max-w-md space-y-1">
-                  <p className="text-sm font-semibold">Video Preview Codec Unsupported in Browser</p>
-                  <p className="text-xs text-zinc-300">
-                    {videoPlaybackError ||
-                      'AVI / HEVC surveillance footage requires FFmpeg H.264 transcoding for browser playback.'}
-                  </p>
-                </div>
-                {activeResult?.task_id && (
-                  <Button
-                    size="sm"
-                    disabled={transcodingPreview}
-                    onClick={handleTranscodePreview}
-                    className="gap-2 bg-cyan-600 text-white hover:bg-cyan-500"
-                  >
-                    {transcodingPreview ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin" />
-                        Transcoding via FFmpeg...
-                      </>
-                    ) : (
-                      <>
+                {transcodingPreview || (isBusy && !video?.url?.endsWith('_preview.mp4')) ? (
+                  <>
+                    <Loader2 className="size-8 animate-spin text-cyan-400" />
+                    <div className="max-w-md space-y-1">
+                      <p className="text-sm font-semibold">Preparing H.264 Browser Preview (FFmpeg)</p>
+                      <p className="text-xs text-zinc-300">
+                        Converting native surveillance stream (HEVC / AVI) into browser-playable H.264 MP4 automatically...
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="size-8 text-amber-400" />
+                    <div className="max-w-md space-y-1">
+                      <p className="text-sm font-semibold">Video Preview Codec Unsupported in Browser</p>
+                      <p className="text-xs text-zinc-300">
+                        {videoPlaybackError ||
+                          'AVI / HEVC surveillance footage requires FFmpeg H.264 transcoding for browser playback.'}
+                      </p>
+                    </div>
+                    {effectiveTaskId && (
+                      <Button
+                        size="sm"
+                        disabled={transcodingPreview}
+                        onClick={() => handleTranscodePreview(effectiveTaskId)}
+                        className="gap-2 bg-cyan-600 text-white hover:bg-cyan-500"
+                      >
                         <Film className="size-4" />
                         Convert to H.264 Preview (FFmpeg)
-                      </>
+                      </Button>
                     )}
-                  </Button>
+                  </>
                 )}
               </div>
             )}
