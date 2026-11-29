@@ -90,10 +90,21 @@ class IdentityConsolidator:
         """Backward-compatible helper delegating to aligned SFace extraction."""
         return self._extract_aligned_sface_embedding(face_crop=face_crop)
 
+    def _extract_track_embedding(self, track: Dict[str, Any]) -> Optional[np.ndarray]:
+        if not track.get("best_has_real_face"):
+            return None
+        return self._extract_aligned_sface_embedding(
+            face_crop=track.get("best_face_crop"),
+            full_frame=track.get("best_full_frame"),
+            raw_yunet=track.get("best_raw_yunet"),
+        )
+
     def _compare_appearance(
         self,
         t1: Dict[str, Any],
         t2: Dict[str, Any],
+        emb1: Optional[np.ndarray] = None,
+        emb2: Optional[np.ndarray] = None,
     ) -> Tuple[bool, float, str]:
         """
         Determines whether two non-overlapping tracks belong to the same person
@@ -110,16 +121,10 @@ class IdentityConsolidator:
         if not t1.get("best_has_real_face") or not t2.get("best_has_real_face"):
             return False, 0.0, "NO_VERIFIED_FACE"
 
-        emb1 = self._extract_aligned_sface_embedding(
-            face_crop=t1.get("best_face_crop"),
-            full_frame=t1.get("best_full_frame"),
-            raw_yunet=t1.get("best_raw_yunet"),
-        )
-        emb2 = self._extract_aligned_sface_embedding(
-            face_crop=t2.get("best_face_crop"),
-            full_frame=t2.get("best_full_frame"),
-            raw_yunet=t2.get("best_raw_yunet"),
-        )
+        if emb1 is None:
+            emb1 = self._extract_track_embedding(t1)
+        if emb2 is None:
+            emb2 = self._extract_track_embedding(t2)
 
         if emb1 is None or emb2 is None:
             return False, 0.0, "NO_ALIGNED_FACE_EMBEDDING"
@@ -153,6 +158,7 @@ class IdentityConsolidator:
             valid_track_ids = sorted(tracks.keys())
 
         parent = {tid: tid for tid in valid_track_ids}
+        cluster_members: Dict[int, List[int]] = {tid: [tid] for tid in valid_track_ids}
 
         def find(i: int) -> int:
             if parent[i] == i:
@@ -166,29 +172,46 @@ class IdentityConsolidator:
             if root_i != root_j:
                 if root_i < root_j:
                     parent[root_j] = root_i
+                    cluster_members[root_i].extend(cluster_members.pop(root_j))
                 else:
                     parent[root_i] = root_j
+                    cluster_members[root_j].extend(cluster_members.pop(root_i))
 
         def clusters_temporally_overlap(root_a: int, root_b: int) -> bool:
-            members_a = [tid for tid in valid_track_ids if find(tid) == root_a]
-            members_b = [tid for tid in valid_track_ids if find(tid) == root_b]
+            members_a = cluster_members.get(root_a, [])
+            members_b = cluster_members.get(root_b, [])
             for ma in members_a:
+                ta = tracks[ma]
+                start_a, end_a = float(ta["first_seen_time"]), float(ta["last_seen_time"])
                 for mb in members_b:
-                    ta = tracks[ma]
                     tb = tracks[mb]
-                    ov = min(float(ta["last_seen_time"]), float(tb["last_seen_time"])) - max(
-                        float(ta["first_seen_time"]), float(tb["first_seen_time"])
+                    ov = min(end_a, float(tb["last_seen_time"])) - max(
+                        start_a, float(tb["first_seen_time"])
                     )
                     if ov > 0.0:
                         return True
             return False
 
+        # Precompute aligned SFace embeddings once per track (O(N) instead of O(N^2))
+        emb_cache: Dict[int, Optional[np.ndarray]] = {
+            tid: self._extract_track_embedding(tracks[tid])
+            for tid in valid_track_ids
+            if tracks[tid].get("best_has_real_face")
+        }
+
         candidates = []
-        for i in range(len(valid_track_ids)):
-            id_i = valid_track_ids[i]
-            for j in range(i + 1, len(valid_track_ids)):
-                id_j = valid_track_ids[j]
-                matched, score, reason = self._compare_appearance(tracks[id_i], tracks[id_j])
+        face_track_ids = [tid for tid in valid_track_ids if emb_cache.get(tid) is not None]
+        for i in range(len(face_track_ids)):
+            id_i = face_track_ids[i]
+            emb_i = emb_cache[id_i]
+            for j in range(i + 1, len(face_track_ids)):
+                id_j = face_track_ids[j]
+                matched, score, reason = self._compare_appearance(
+                    tracks[id_i],
+                    tracks[id_j],
+                    emb1=emb_i,
+                    emb2=emb_cache[id_j],
+                )
                 if matched:
                     candidates.append((score, id_i, id_j, reason))
 
